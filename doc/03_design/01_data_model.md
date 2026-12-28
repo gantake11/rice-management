@@ -34,6 +34,7 @@ erDiagram
         VARCHAR name "名前・表示名"
         VARCHAR role "ロール (ADMIN / MEMBER)"
         VARCHAR auth_token UK "認証用一意トークン (1人1つ)"
+        VARCHAR cookie_token UK "端末認証Cookieトークン (2回目以降検証用)"
         BOOLEAN is_active "有効フラグ"
         DATETIME last_authenticated_at "最終認証日時"
         DATETIME created_at "作成日時"
@@ -101,9 +102,9 @@ erDiagram
 | **`name`** | メンバー表示名 | `VARCHAR(50)` | ✕ | - | - | 例: 「おばあちゃん」「お父さん」「長男」 |
 | **`role`** | 権限ロール | `VARCHAR(20)` | ✕ | `'MEMBER'` | - | `'ADMIN'`（管理・URL発行可） / `'MEMBER'`（通常利用） |
 | **`auth_token`** | 認証トークン | `VARCHAR(64)` | ✕ | - | **UK** | 1人1つのランダム文字列（HMAC署名URLの元トークン） |
-| **`cookie_token`** | セッション | `VARCHAR(100)` | ✕ | - | **UK** | cookieに保存するセッション |
+| **`cookie_token`** | 端末認証Cookieトークン | `VARCHAR(100)` | ◯ | `NULL` | **UK** | 初回アクティベーション時に発行し、2回目以降の専用URLアクセス時のCookie二重検証に利用 |
 | **`is_active`** | 有効状態 | `TINYINT(1)` | ✕ | `1` | - | `1`: 有効, `0`: 無効（アクセス拒否） |
-| **`last_authenticated_at`** | 最終認証日時 | `DATETIME` | ◯ | `NULL` | - | URLアクセスまたはCookieによる最終ログイン日時 |
+| **`last_authenticated_at`** | 最終認証日時 | `DATETIME` | ◯ | `NULL` | - | 専用URLアクセス（2回目以降はCookie二重検証）による最終認証日時 |
 | **`created_at`** | 作成日時 | `DATETIME` | ✕ | `CURRENT_TIMESTAMP` | - | システム登録日時 |
 | **`updated_at`** | 更新日時 | `DATETIME` | ✕ | `CURRENT_TIMESTAMP` | - | レコード更新日時 (ON UPDATE) |
 
@@ -203,6 +204,7 @@ CREATE TABLE family_members (
     name VARCHAR(50) NOT NULL COMMENT '表示名（おばあちゃん、お父さん等）',
     role VARCHAR(20) NOT NULL DEFAULT 'MEMBER' COMMENT 'ロール（ADMIN / MEMBER）',
     auth_token VARCHAR(64) NOT NULL UNIQUE COMMENT '1人1つの認証用一意トークン',
+    cookie_token VARCHAR(100) NULL UNIQUE COMMENT '初回発行・2回目以降の専用URLアクセス時に検証する端末認証Cookieトークン',
     is_active TINYINT(1) NOT NULL DEFAULT 1 COMMENT '有効フラグ（1:有効, 0:無効）',
     last_authenticated_at DATETIME NULL COMMENT '最終認証日時',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
