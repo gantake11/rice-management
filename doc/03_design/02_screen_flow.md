@@ -9,9 +9,11 @@
 
 1. **ワンアクション・最短導線（祖母に優しい設計）**:
    - アプリ起動直後のトップ画面（ダッシュボード）で「現在の残袋数」が一目でわかり、「消費」「贈答」「補充」の主要3アクションがトップから直接1タップで開始できる構成とします。
-2. **URLパラメータ認証・シームレスな画面到達**:
-   - 面倒なID・パスワード入力を排除し、LINE等で共有された専用URL（`/auth/activate?token=...`）を踏むだけで自動アクティベーションされ、トップ画面へ遷移します。
-   - 2回目以降は端末のCookieにより自動ログインとなり、ログイン画面を意識させません。
+2. **専用URL＋Cookie二重検証による厳格なアクセス制御**:
+   - 面倒なID・パスワード入力を排除し、LINE等で共有された専用URL（`/auth/activate?token=...`）を起点にアクセスします。
+   - **初回アクセス**でトークンを検証し、端末紐付け用の認証Cookieを発行してトップ画面へ遷移します。
+   - **2回目以降のアクセス**では、同じ専用URLへのアクセス時にトークンと端末のCookieの双方を検証し、URLの第三者流用を防ぐ厳格な認証を行います。
+   - `/` や `/history` などへの**直接アクセスは、Cookieを所持していても許可せず**、必ず専用URLを経由する設計とします。
 3. **入力完了後の即時フィードバック（PRGパターン）**:
    - フォーム送信後は「Post-Redirect-Get（PRG）」パターンに従い、一覧やトップ画面にリダイレクトしてトースト通知（「記録しました！」）を表示します。ブラウザの戻る・更新による二重登録を防止します。
 4. **階層の浅いモーダル / インライン完結**:
@@ -31,8 +33,8 @@
 | **SCR-04** | 補充記録入力画面 | `/transactions/replenish` | 一般 / 家族全員 | 新米収穫・入庫の記録（数量、年度、日付、メモ） |
 | **SCR-05** | 入出庫履歴一覧・検索画面 | `/history` | 一般 / 家族全員 | 全履歴の時系列表示、種別タブ切り替え、贈答先・メモ検索 |
 | **SCR-06** | 履歴詳細・編集画面 | `/history/{id}/edit` | 一般 / 家族全員 | 誤記録の修正、および削除確認ダイアログ |
-| **SCR-07** | 認証アクティベーション | `/auth/activate` | 未認証（公開） | 専用URLトークンによる端末認証、Cookie発行とリダイレクト |
-| **SCR-08** | 認証エラー / 案内画面 | `/auth/invalid` | 未認証（公開） | トークン無効・期限切れ時の案内および管理者への連絡促進 |
+| **SCR-07** | 認証ゲート / アクティベーション | `/auth/activate` | 未認証（公開） | 初回トークン検証・Cookie発行、2回目以降のトークン＋Cookie二重検証とリダイレクト |
+| **SCR-08** | 認証エラー / 案内画面 | `/auth/invalid` | 未認証（公開） | トークン無効・Cookie不一致・直接アクセス遮断時の案内および管理者への連絡促進 |
 | **SCR-09** | 管理者ダッシュボード | `/admin` | 管理者 (`ADMIN`) | 管理機能ハブ（マスタ管理、在庫設定への導線） |
 | **SCR-10** | 家族マスタ・URL発行 | `/admin/members` | 管理者 (`ADMIN`) | 家族一覧、専用URL生成・再発行・無効化 |
 | **SCR-11** | 贈答先マスタ管理 | `/admin/recipients` | 管理者 (`ADMIN`) | 親戚・知人の名前・続柄登録、並び順変更、論理削除 |
@@ -48,13 +50,13 @@
 ```mermaid
 flowchart TD
     %% 外部・認証導線
-    SharedURL["LINE等で共有された専用URL\n(/auth/activate?token=xxx)"] --> ACT["SCR-07: 認証アクティベーション\n(/auth/activate)"]
-    ACT -- "トークン有効\n(Cookie発行)" --> TOP["SCR-01: ダッシュボード(トップ)\n(/)"]
-    ACT -- "トークン無効/期限切れ" --> ERR_AUTH["SCR-08: 認証エラー・案内\n(/auth/invalid)"]
+    SharedURL["LINE等で共有された専用URL\n(/auth/activate?token=xxx)"] --> ACT["SCR-07: 認証ゲート / アクティベーション\n(/auth/activate)"]
+    ACT --> ACT_CHECK{"初回 or 2回目以降？"}
+    ACT_CHECK -- "初回: トークン有効\n(Cookie発行・セッション開始)" --> TOP["SCR-01: ダッシュボード(トップ)\n(/)"]
+    ACT_CHECK -- "2回目以降: トークン有効\nかつ Cookie一致\n(セッション開始)" --> TOP
+    ACT_CHECK -- "トークン無効 / Cookie不一致" --> ERR_AUTH["SCR-08: 認証エラー・案内\n(/auth/invalid)"]
 
-    UnauthReq["未認証端末の直接アクセス"] --> CHECK{"Cookie確認"}
-    CHECK -- "認証あり" --> TOP
-    CHECK -- "認証なし" --> ERR_AUTH
+    DirectReq["直接アクセス\n(/ や /history 等)"] -- "Cookie有無に関わらず\n専用URL未経由は拒否" --> ERR_AUTH
 
     %% メイン導線（家族一般）
     TOP -->|"米をあけたボタン"| M_CONSUME["SCR-02: 自宅消費入力\n(モーダル /transactions/consume)"]
@@ -98,7 +100,7 @@ flowchart TD
     class M_CONSUME,FORM_GIFT,FORM_REP,EDIT formNode;
     class HIST histNode;
     class ADMIN,ADM_MEM,ADM_REC,ADM_STK adminNode;
-    class SharedURL,ACT,ERR_AUTH,UnauthReq authNode;
+    class SharedURL,ACT,ACT_CHECK,ERR_AUTH,DirectReq authNode;
 ```
 
 ---
@@ -185,9 +187,11 @@ flowchart LR
 
 | 状態 / シナリオ | アクセス先URL | 振る舞い / 遷移先 |
 | :--- | :--- | :--- |
-| **初期URLアクセス** | `/auth/activate?token=ABC...` | トークンを検証し、HTTP-only Cookie（有効期限1年）を発行して `SCR-01`（トップ）へリダイレクト。 |
+| **初回専用URLアクセス** | `/auth/activate?token=ABC...` | 未使用トークンを検証し、端末紐付け用のHTTP-only Cookie（有効期限1年）を発行＋セッションを開始して `SCR-01`（トップ）へリダイレクト。 |
+| **2回目以降の専用URLアクセス（同一端末）** | `/auth/activate?token=ABC...` | 使用済みトークンに対し、**トークンと端末のCookieの双方を検証**。一致すればセッションを開始して `SCR-01`（トップ）へリダイレクト。 |
+| **2回目以降の専用URLアクセス（別端末 / Cookieなし）** | `/auth/activate?token=ABC...` | Cookie未所持または不一致のため認証失敗。`SCR-08`（認証エラー）へ遷移（URL流用を防止）。 |
 | **無効トークンアクセス** | `/auth/activate?token=INVALID` | `SCR-08`（認証エラー）へ遷移。「リンクが無効です。管理者に再発行を依頼してください」を表示。 |
-| **未認証での一般アクセス** | `/` または `/history` など | Cookie未所持の場合は `SCR-08`（認証案内）へ自動リダイレクト。 |
+| **直接アクセス（専用URL未経由）** | `/` または `/history` など | **Cookieの有無に関わらず**、専用URL経由の有効なセッションがない直接アクセスは拒否し、`SCR-08`（認証案内）へリダイレクト。 |
 | **一般ユーザーの管理画面アクセス** | `/admin/*` | `ROLE_ADMIN` を持たない場合は 403 Forbidden（またはトップへ強制リダイレクト）。 |
 | **管理者によるURL再発行** | `/admin/members` | 家族ごとの「URLコピー」ボタン押下で、LINE等に貼れる専用URLをクリップボードにコピー。 |
 
