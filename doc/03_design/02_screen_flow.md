@@ -19,7 +19,7 @@
 4. **階層の浅いモーダル / インライン完結**:
    - 「自宅消費（米櫃へ）」など頻度の高い入力は画面遷移を挟まずモーダルまたはクイックステップで完結させ、手戻りを最小化します。
 5. **一般画面（スマホ）と管理画面（PC）の完全分離**:
-   - **一般画面（`/` 配下）はスマートフォン専用**、**管理画面（`/admin` 配下）はPC専用**として対象デバイスを明確に分離します。
+   - **一般画面（`/` 配下）はスマートフォン専用**（専用URL＋2回目以降のCookie二重検証）、**管理画面（`/admin` 配下）はPC専用**（ID・パスワード認証）として対象デバイスと認証方式を明確に分離します。
    - 一般画面と管理画面のあいだには**相互遷移のリンク・導線を一切設けず**、それぞれの入口から独立して利用する構成とします。
 
 ---
@@ -36,6 +36,7 @@
 | **SCR-06** | 履歴詳細・編集画面 | `/history/{id}/edit` | スマホ | 一般 / 家族全員 | 誤記録の修正、および削除確認ダイアログ |
 | **SCR-07** | 認証ゲート / アクティベーション | `/auth/activate` | スマホ | 未認証（公開） | 初回トークン検証・Cookie発行、2回目以降のトークン＋Cookie二重検証とリダイレクト |
 | **SCR-08** | 認証エラー / 案内画面 | `/auth/invalid` | スマホ | 未認証（公開） | トークン無効・Cookie不一致・直接アクセス遮断時の案内および管理者への連絡促進 |
+| **SCR-14** | 管理者ログイン画面 | `/admin/login` | PC | 未認証（公開） | 管理者ID・パスワード入力による管理画面ログイン認証 |
 | **SCR-09** | 管理者ダッシュボード | `/admin` | PC | 管理者 (`ADMIN`) | 管理機能ハブ（マスタ管理、在庫設定への導線） |
 | **SCR-10** | 家族マスタ・URL発行 | `/admin/members` | PC | 管理者 (`ADMIN`) | 家族一覧、専用URL生成・再発行・無効化 |
 | **SCR-11** | 贈答先マスタ管理 | `/admin/recipients` | PC | 管理者 (`ADMIN`) | 親戚・知人の名前・続柄登録、並び順変更、論理削除 |
@@ -82,7 +83,12 @@ flowchart TD
     end
 
     subgraph AdminGroup["管理画面（PC専用・一般画面との相互遷移なし）"]
-        AdminEntry["PCブラウザからの管理者アクセス\n(/admin)"] --> ADMIN["SCR-09: 管理者ダッシュボード\n(/admin)"]
+        AdminEntry["PCブラウザからの管理者アクセス\n(/admin 等)"] --> ADM_CHECK{"管理者セッション確認"}
+        ADM_CHECK -- "未ログイン" --> ADM_LOGIN["SCR-14: 管理者ログイン\n(/admin/login)"]
+        ADM_LOGIN -- "ID・パスワード一致\n(ログイン成功)" --> ADMIN["SCR-09: 管理者ダッシュボード\n(/admin)"]
+        ADM_LOGIN -- "認証失敗" --> ADM_LOGIN
+        ADM_CHECK -- "ログイン済み" --> ADMIN
+
         ADMIN -->|"家族設定"| ADM_MEM["SCR-10: 家族マスタ・URL発行\n(/admin/members)"]
         ADMIN -->|"贈答先設定"| ADM_REC["SCR-11: 贈答先マスタ管理\n(/admin/recipients)"]
         ADMIN -->|"在庫基準設定"| ADM_STK["SCR-12: 年度別在庫・設定\n(/admin/stocks)"]
@@ -90,6 +96,7 @@ flowchart TD
         ADM_MEM -->|"管理トップへ"| ADMIN
         ADM_REC -->|"管理トップへ"| ADMIN
         ADM_STK -->|"管理トップへ"| ADMIN
+        ADMIN -->|"ログアウト"| ADM_LOGIN
     end
 
     %% スタイリング
@@ -102,7 +109,7 @@ flowchart TD
     class TOP topNode;
     class M_CONSUME,FORM_GIFT,FORM_REP,EDIT formNode;
     class HIST histNode;
-    class AdminEntry,ADMIN,ADM_MEM,ADM_REC,ADM_STK adminNode;
+    class AdminEntry,ADM_CHECK,ADM_LOGIN,ADMIN,ADM_MEM,ADM_REC,ADM_STK adminNode;
     class SharedURL,ACT,ACT_CHECK,ERR_AUTH,DirectReq authNode;
 ```
 
@@ -186,7 +193,7 @@ flowchart LR
 
 ---
 
-### 4.4 認証・アクセス制御・管理者導線 (`SCR-07` 〜 `SCR-12`)
+### 4.4 認証・アクセス制御・管理者導線 (`SCR-07` 〜 `SCR-12`, `SCR-14`)
 
 | 状態 / シナリオ | アクセス先URL | 振る舞い / 遷移先 |
 | :--- | :--- | :--- |
@@ -195,8 +202,10 @@ flowchart LR
 | **2回目以降の専用URLアクセス（別端末 / Cookieなし）** | `/auth/activate?token=ABC...` | Cookie未所持または不一致のため認証失敗。`SCR-08`（認証エラー）へ遷移（URL流用を防止）。 |
 | **無効トークンアクセス** | `/auth/activate?token=INVALID` | `SCR-08`（認証エラー）へ遷移。「リンクが無効です。管理者に再発行を依頼してください」を表示。 |
 | **直接アクセス（専用URL未経由）** | `/` または `/history` など | **Cookieの有無に関わらず**、専用URL経由の有効なセッションがない直接アクセスは拒否し、`SCR-08`（認証案内）へリダイレクト。 |
-| **一般ユーザーの管理画面アクセス** | `/admin/*` | `ROLE_ADMIN` を持たない場合は 403 Forbidden（`SCR-13`）を表示。一般画面へのリダイレクト・相互遷移は行わない。 |
-| **管理画面へのアクセス（PC専用）** | `/admin` 〜 `/admin/*` | PCブラウザから直接管理画面URLへアクセスして利用。一般画面（スマホ）との相互遷移リンクは設けない。 |
+| **未ログインでの管理画面アクセス（PC専用）** | `/admin` 〜 `/admin/*` | 管理者セッション未確立のため、`SCR-14`（`/admin/login`）へリダイレクト。 |
+| **管理者ログイン（ID・パスワード認証）** | `/admin/login` | 管理者ID・パスワードを照合し、成功で管理者セッションを開始して `SCR-09`（`/admin`）へリダイレクト。失敗時はエラー表示してログイン画面に留まる。 |
+| **管理者ログアウト** | `/admin/logout` | 管理者セッションを破棄し、`SCR-14`（`/admin/login`）へリダイレクト。 |
+| **権限不足での管理画面アクセス** | `/admin/*` | `ROLE_ADMIN` を持たない不正アクセスは 403 Forbidden（`SCR-13`）を表示。一般画面へのリダイレクト・相互遷移は行わない。 |
 | **管理者によるURL再発行** | `/admin/members` | PC管理画面上で家族ごとの「URLコピー」ボタン押下により、LINE等に貼れる専用URLをクリップボードにコピー。 |
 
 ---
