@@ -74,3 +74,14 @@ rice-management/
 | **Phase 3: DB・画面設計** | [`doc/03_design/`](doc/03_design/) | ER図、画面遷移、ワイヤーフレーム、API仕様 | 未着手 |
 | **Phase 4: 実装手順** | [`doc/04_implementation/`](doc/04_implementation/) | 環境構築手順、WBS、実装ステップ詳細 | 未着手 |
 | **Implementation** | [`develop/`](develop/) | ソースコードの実装・テスト | 設計完了後に着手 |
+
+---
+
+## 4. 開発補助ツール (`tools/`)
+
+- **[`tools/dburl/`](tools/dburl/)**: DB接続URL（URI / JDBC / Go DSN）を生成する Go 製 CLI ツール
+  ```bash
+  go install github.com/gantake11/rice-management/tools/dburl@latest
+  dburl mysql -f jdbc -d rice_management -q serverTimezone=Asia/Tokyo
+  ```
+
